@@ -8,7 +8,6 @@ const RECURRING_EXPENSE_SUBCATEGORIES = {
 
 const RECURRING_INCOME_SUBCATEGORIES = {
   "Monthly Salary": "Salary",
-  Commission: "Business & Freelance",
 };
 
 export function isRecurringEligible(tx) {
@@ -41,24 +40,36 @@ export function findMatchingRecurring(recurringList, { title, subcategory, accou
   );
 }
 
-/** Due on/after dueDay this calendar month and not yet fulfilled. */
+/**
+ * Income: due any day in a month that hasn't been added/skipped yet.
+ * Expense: due on/after dueDay that month, until fulfilled.
+ */
 function isRecurringDue(row, today = new Date()) {
   if (!row || row.active === false) return false;
+  const monthKey = getMonthKey(today);
+  if (String(row.lastFulfilledMonthKey || "") === monthKey) return false;
+
+  if (row.type === "income") return true;
+
   const dueDay = Number(row.dueDay);
   if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 28) return false;
-  if (today.getDate() < dueDay) return false;
-  const monthKey = getMonthKey(today);
-  return String(row.lastFulfilledMonthKey || "") !== monthKey;
+  return today.getDate() >= dueDay;
 }
 
 export function dueRecurringItems(recurringList, today = new Date()) {
-  return (recurringList || []).filter((row) => isRecurringDue(row, today));
+  return (recurringList || [])
+    .filter((row) => isRecurringDue(row, today))
+    .sort((a, b) => {
+      const ai = a.type === "income" ? 0 : 1;
+      const bi = b.type === "income" ? 0 : 1;
+      if (ai !== bi) return ai - bi;
+      return Number(a.dueDay || 0) - Number(b.dueDay || 0);
+    });
 }
 
 export function recurringKindLabel(item, { short = false } = {}) {
   const subcategory = String(item?.subcategory || "");
   if (item?.type === "income") {
-    if (subcategory === "Commission") return short ? "commission" : "Commission";
     return short ? "salary" : "Salary";
   }
   const isSub =

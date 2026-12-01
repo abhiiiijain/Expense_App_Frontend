@@ -60,33 +60,22 @@ function RecurringDueModal({
       >
         <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
           {kind} due
-          {remainingCount > 1 ? ` · ${remainingCount} waiting` : ""}
+          {remainingCount > 1 ? ` · ${remainingCount - 1} more` : ""}
         </p>
         <h2 id="recurring-due-title" className="font-display text-lg font-semibold text-ink mt-1">
           {item.title}
         </h2>
         <p className="text-sm text-ink-muted mt-1">
-          {formatCurrency(item.amount)} · due {formatMonthDayOrdinal(item.dueDay)} each month
+          {isIncome
+            ? `Usual ${formatCurrency(item.amount)} · change amount or date below`
+            : `${formatCurrency(item.amount)} · due ${formatMonthDayOrdinal(item.dueDay)} each month`}
         </p>
       </div>
 
       <div className="px-6 py-5 space-y-4">
         <div>
-          <label className="sw-label" htmlFor="recurring-add-date">
-            {isIncome ? "Income date" : "Expense date"}
-          </label>
-          <input
-            id="recurring-add-date"
-            type="date"
-            className="sw-input"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </div>
-
-        <div>
           <label className="sw-label" htmlFor="recurring-add-amount">
-            Amount
+            {isIncome ? "Amount this month" : "Amount"}
           </label>
           <input
             id="recurring-add-amount"
@@ -100,6 +89,19 @@ function RecurringDueModal({
           />
         </div>
 
+        <div>
+          <label className="sw-label" htmlFor="recurring-add-date">
+            {isIncome ? "Income date" : "Expense date"}
+          </label>
+          <input
+            id="recurring-add-date"
+            type="date"
+            className="sw-input"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </div>
+
         <div className="flex flex-col gap-2">
           <button
             type="button"
@@ -108,6 +110,16 @@ function RecurringDueModal({
             onClick={() => run(() => onAdd?.(date, amountNum))}
           >
             {busy ? "Adding…" : isIncome ? "Add income" : "Add expense"}
+          </button>
+          <button
+            type="button"
+            className="sw-btn-secondary w-full"
+            disabled={busy}
+            onClick={() => {
+              if (!busy) onClose?.();
+            }}
+          >
+            Later
           </button>
           <button
             type="button"

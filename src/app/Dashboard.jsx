@@ -481,6 +481,7 @@ function Dashboard() {
       const rows = await fetchRecurring();
       setRecurringList(rows);
       const dismissed = dismissedDueIdsRef.current;
+      // "Later" / backdrop dismiss is session-only; Add/Skip still settles the month.
       setDueQueue(
         dueRecurringItems(rows).filter((row) => !dismissed.has(String(row.id)))
       );
@@ -777,11 +778,12 @@ function Dashboard() {
   }, []);
 
   const handleScheduleMonthly = useCallback(
-    async (dueDay) => {
+    async (dueDay, amount) => {
       if (!scheduleDraft) return;
       try {
         await createRecurring({
           ...scheduleDraft,
+          amount: Number(amount),
           dueDay,
           // Just recorded this month's payment via Add — don't remind again until next month.
           lastFulfilledMonthKey: getMonthKey(),
@@ -804,6 +806,15 @@ function Dashboard() {
     setDueQueue((prev) => prev.filter((row) => String(row.id) !== String(id)));
   }, []);
 
+  const settleDueItem = useCallback(
+    async (id, work) => {
+      await work();
+      dismissedDueIdsRef.current.add(String(id));
+      await refreshRecurring();
+    },
+    [refreshRecurring]
+  );
+
   const handleDueAdd = useCallback(
     async (dateKey, amount) => {
       if (!activeDueItem) return;
@@ -813,41 +824,41 @@ function Dashboard() {
         Number.isFinite(nextAmount) && nextAmount >= 0.01
           ? nextAmount
           : activeDueItem.amount;
-      await saveTransaction({
-        type: activeDueItem.type === "income" ? "income" : "expense",
-        title: activeDueItem.title,
-        amount: amountToSave,
-        category: activeDueItem.category,
-        subcategory: activeDueItem.subcategory,
-        icon: activeDueItem.icon,
-        accountId: activeDueItem.accountId,
-        date: dateKey,
-        fromRecurringId: activeDueItem.id,
+      await settleDueItem(activeDueItem.id, async () => {
+        await saveTransaction({
+          type: activeDueItem.type === "income" ? "income" : "expense",
+          title: activeDueItem.title,
+          amount: amountToSave,
+          category: activeDueItem.category,
+          subcategory: activeDueItem.subcategory,
+          icon: activeDueItem.icon,
+          accountId: activeDueItem.accountId,
+          date: dateKey,
+          fromRecurringId: activeDueItem.id,
+        });
+        if (Number(amountToSave) !== Number(activeDueItem.amount)) {
+          await updateRecurring(activeDueItem.id, { amount: amountToSave });
+        }
+        await fulfillRecurring(activeDueItem.id, monthKeyNow);
       });
-      if (amountToSave !== activeDueItem.amount) {
-        await updateRecurring(activeDueItem.id, { amount: amountToSave });
-      }
-      await fulfillRecurring(activeDueItem.id, monthKeyNow);
-      advanceDueQueue(activeDueItem.id);
-      await refreshRecurring();
     },
-    [activeDueItem, advanceDueQueue, refreshRecurring, saveTransaction]
+    [activeDueItem, settleDueItem, saveTransaction]
   );
 
   const handleDueSkip = useCallback(async () => {
     if (!activeDueItem) return;
-    await fulfillRecurring(activeDueItem.id, getMonthKey());
-    advanceDueQueue(activeDueItem.id);
-    await refreshRecurring();
-  }, [activeDueItem, advanceDueQueue, refreshRecurring]);
+    await settleDueItem(activeDueItem.id, () =>
+      fulfillRecurring(activeDueItem.id, getMonthKey())
+    );
+  }, [activeDueItem, settleDueItem]);
 
   const handleDueDeactivate = useCallback(async () => {
     if (!activeDueItem) return;
-    await updateRecurring(activeDueItem.id, { active: false });
-    toast.success("Reminder turned off", { position: "top-center" });
-    advanceDueQueue(activeDueItem.id);
-    await refreshRecurring();
-  }, [activeDueItem, advanceDueQueue, refreshRecurring]);
+    await settleDueItem(activeDueItem.id, async () => {
+      await updateRecurring(activeDueItem.id, { active: false });
+      toast.success("Reminder turned off", { position: "top-center" });
+    });
+  }, [activeDueItem, settleDueItem]);
 
   const removeTransaction = useCallback(
     async (type, id) => {
@@ -1281,7 +1292,9 @@ function Dashboard() {
         onAdd={handleDueAdd}
         onSkip={handleDueSkip}
         onDeactivate={handleDueDeactivate}
-        onClose={() => activeDueItem && advanceDueQueue(activeDueItem.id)}
+        onClose={() => {
+          if (activeDueItem) advanceDueQueue(activeDueItem.id);
+        }}
       />
     </div>
   );

@@ -8,12 +8,14 @@ const DUE_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
 function RecurringScheduleModal({ open, draft, onOneTime, onMonthly, onClose }) {
   const [step, setStep] = useState("choose");
   const [dueDay, setDueDay] = useState("1");
+  const [amount, setAmount] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setStep("choose");
     setDueDay(String(Math.min(28, Math.max(1, new Date().getDate()))));
+    setAmount(draft?.amount != null ? String(draft.amount) : "");
     setSaving(false);
   }, [open, draft]);
 
@@ -21,12 +23,16 @@ function RecurringScheduleModal({ open, draft, onOneTime, onMonthly, onClose }) 
 
   const isIncome = draft.type === "income";
   const label = recurringKindLabel(draft, { short: true });
+  const amountNum = Number(amount);
+  const amountOk = Number.isFinite(amountNum) && amountNum >= 0.01;
+  const headerAmount = amountOk ? amountNum : draft.amount;
 
   const handleMonthly = async () => {
-    if (saving) return;
+    if (saving || !amountOk) return;
     try {
       setSaving(true);
-      await onMonthly?.(Number(dueDay));
+      // Income fires from month start; due day is unused for gating.
+      await onMonthly?.(isIncome ? 1 : Number(dueDay), amountNum);
     } finally {
       setSaving(false);
     }
@@ -50,10 +56,14 @@ function RecurringScheduleModal({ open, draft, onOneTime, onMonthly, onClose }) 
         }}
       >
         <h2 id="recurring-schedule-title" className="font-display text-lg font-semibold text-ink">
-          {step === "choose" ? "Is this monthly?" : "Which day each month?"}
+          {step === "choose"
+            ? "Is this monthly?"
+            : isIncome
+              ? "Usual amount?"
+              : "Which day each month?"}
         </h2>
         <p className="text-sm text-ink-muted mt-1">
-          {draft.title} · {formatCurrency(draft.amount)} · {label}
+          {draft.title} · {formatCurrency(headerAmount)} · {label}
         </p>
       </div>
 
@@ -61,15 +71,16 @@ function RecurringScheduleModal({ open, draft, onOneTime, onMonthly, onClose }) 
         {step === "choose" ? (
           <>
             <p className="text-sm text-ink-muted">
-              Reminds you on the due day so you can add it in one tap. One-time{" "}
-              {isIncome ? "incomes" : "spends"} are left alone.
+              {isIncome
+                ? "We’ll ask at the start of each month so you can add it in one tap. One-time incomes are left alone."
+                : "Reminds you on the due day so you can add it in one tap. One-time spends are left alone."}
             </p>
             <div className="flex flex-col gap-2">
               <button
                 type="button"
                 className="sw-btn-primary w-full"
                 disabled={saving}
-                onClick={() => setStep("dueDay")}
+                onClick={() => setStep("details")}
               >
                 Monthly
               </button>
@@ -85,23 +96,42 @@ function RecurringScheduleModal({ open, draft, onOneTime, onMonthly, onClose }) 
           </>
         ) : (
           <>
-            <label className="sw-label" htmlFor="recurring-due-day">
-              Due day
+            {!isIncome ? (
+              <>
+                <label className="sw-label" htmlFor="recurring-due-day">
+                  Due day
+                </label>
+                <select
+                  id="recurring-due-day"
+                  className="sw-input"
+                  value={dueDay}
+                  onChange={(e) => setDueDay(e.target.value)}
+                >
+                  {DUE_DAYS.map((day) => (
+                    <option key={day} value={day}>
+                      {day}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : null}
+            <label className="sw-label" htmlFor="recurring-schedule-amount">
+              Usual amount
             </label>
-            <select
-              id="recurring-due-day"
+            <input
+              id="recurring-schedule-amount"
+              type="number"
+              inputMode="decimal"
+              min="0.01"
+              step="0.01"
               className="sw-input"
-              value={dueDay}
-              onChange={(e) => setDueDay(e.target.value)}
-            >
-              {DUE_DAYS.map((day) => (
-                <option key={day} value={day}>
-                  {day}
-                </option>
-              ))}
-            </select>
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
             <p className="text-[11px] text-ink-muted">
-              We’ll nudge you on this day (or later if you open the app after).
+              {isIncome
+                ? "You can change the amount again each month when the reminder pops up."
+                : "We’ll nudge you on this day (or later if you open the app after)."}
             </p>
             <div className="flex gap-2 pt-1">
               <button
@@ -115,7 +145,7 @@ function RecurringScheduleModal({ open, draft, onOneTime, onMonthly, onClose }) 
               <button
                 type="button"
                 className="sw-btn-primary flex-1"
-                disabled={saving}
+                disabled={saving || !amountOk}
                 onClick={handleMonthly}
               >
                 {saving ? "Saving…" : "Save reminder"}
