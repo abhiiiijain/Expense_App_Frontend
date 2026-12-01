@@ -14,17 +14,22 @@ function RecurringDueModal({
   onClose,
 }) {
   const [date, setDate] = useState(toDateInputValue());
+  const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setDate(toDateInputValue());
+    setAmount(item?.amount != null ? String(item.amount) : "");
     setBusy(false);
-  }, [open, item?.id]);
+  }, [open, item?.id, item?.amount]);
 
   if (!open || !item) return null;
 
-  const kind = recurringKindLabel(item.subcategory);
+  const isIncome = item.type === "income";
+  const kind = recurringKindLabel(item);
+  const amountNum = Number(amount);
+  const amountOk = Number.isFinite(amountNum) && amountNum >= 0.01;
 
   const run = async (fn) => {
     if (busy) return;
@@ -68,7 +73,7 @@ function RecurringDueModal({
       <div className="px-6 py-5 space-y-4">
         <div>
           <label className="sw-label" htmlFor="recurring-add-date">
-            Expense date
+            {isIncome ? "Income date" : "Expense date"}
           </label>
           <input
             id="recurring-add-date"
@@ -79,14 +84,30 @@ function RecurringDueModal({
           />
         </div>
 
+        <div>
+          <label className="sw-label" htmlFor="recurring-add-amount">
+            Amount
+          </label>
+          <input
+            id="recurring-add-amount"
+            type="number"
+            inputMode="decimal"
+            min="0.01"
+            step="0.01"
+            className="sw-input"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+        </div>
+
         <div className="flex flex-col gap-2">
           <button
             type="button"
             className="sw-btn-primary w-full"
-            disabled={busy || !date}
-            onClick={() => run(() => onAdd?.(date))}
+            disabled={busy || !date || !amountOk}
+            onClick={() => run(() => onAdd?.(date, amountNum))}
           >
-            {busy ? "Adding…" : "Add expense"}
+            {busy ? "Adding…" : isIncome ? "Add income" : "Add expense"}
           </button>
           <button
             type="button"

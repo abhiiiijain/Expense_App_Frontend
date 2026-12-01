@@ -1,16 +1,23 @@
 import { getMonthKey } from "./dateHelpers";
 
-const RECURRING_SUBCATEGORIES = {
+const RECURRING_EXPENSE_SUBCATEGORIES = {
   "Mutual Funds": "Savings & Investments",
   Subscriptions: "Entertainment",
   "Cloud & Hosting": "Education & Work",
 };
 
-export function isRecurringEligibleExpense(tx) {
-  if (!tx || tx.type === "income" || tx.type === "transfer") return false;
+const RECURRING_INCOME_SUBCATEGORIES = {
+  "Monthly Salary": "Salary",
+  Commission: "Business & Freelance",
+};
+
+export function isRecurringEligible(tx) {
+  if (!tx || tx.type === "transfer") return false;
   const sub = String(tx.subcategory || "");
   const cat = String(tx.category || "");
-  return Boolean(RECURRING_SUBCATEGORIES[sub] && RECURRING_SUBCATEGORIES[sub] === cat);
+  const map =
+    tx.type === "income" ? RECURRING_INCOME_SUBCATEGORIES : RECURRING_EXPENSE_SUBCATEGORIES;
+  return Boolean(map[sub] && map[sub] === cat);
 }
 
 function normalizeRecurringTitle(title) {
@@ -19,13 +26,15 @@ function normalizeRecurringTitle(title) {
     .toLowerCase();
 }
 
-export function findMatchingRecurring(recurringList, { title, subcategory, accountId }) {
+export function findMatchingRecurring(recurringList, { title, subcategory, accountId, type }) {
   const wantTitle = normalizeRecurringTitle(title);
   const wantSub = String(subcategory || "");
   const wantAccount = String(accountId || "");
+  const wantType = type === "income" ? "income" : "expense";
   return (recurringList || []).find(
     (row) =>
       row.active !== false &&
+      (row.type === "income" ? "income" : "expense") === wantType &&
       normalizeRecurringTitle(row.title) === wantTitle &&
       String(row.subcategory || "") === wantSub &&
       String(row.accountId || "") === wantAccount
@@ -46,7 +55,12 @@ export function dueRecurringItems(recurringList, today = new Date()) {
   return (recurringList || []).filter((row) => isRecurringDue(row, today));
 }
 
-export function recurringKindLabel(subcategory, { short = false } = {}) {
+export function recurringKindLabel(item, { short = false } = {}) {
+  const subcategory = String(item?.subcategory || "");
+  if (item?.type === "income") {
+    if (subcategory === "Commission") return short ? "commission" : "Commission";
+    return short ? "salary" : "Salary";
+  }
   const isSub =
     subcategory === "Subscriptions" || subcategory === "Cloud & Hosting";
   if (short) return isSub ? "subscription" : "investment / SIP";

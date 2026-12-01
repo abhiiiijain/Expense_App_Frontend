@@ -19,7 +19,8 @@ function RecurringScheduleModal({ open, draft, onOneTime, onMonthly, onClose }) 
 
   if (!open || !draft) return null;
 
-  const label = recurringKindLabel(draft.subcategory, { short: true });
+  const isIncome = draft.type === "income";
+  const label = recurringKindLabel(draft, { short: true });
 
   const handleMonthly = async () => {
     if (saving) return;
@@ -60,7 +61,8 @@ function RecurringScheduleModal({ open, draft, onOneTime, onMonthly, onClose }) 
         {step === "choose" ? (
           <>
             <p className="text-sm text-ink-muted">
-              Reminds you on the due day so you can add it in one tap. One-time spends are left alone.
+              Reminds you on the due day so you can add it in one tap. One-time{" "}
+              {isIncome ? "incomes" : "spends"} are left alone.
             </p>
             <div className="flex flex-col gap-2">
               <button

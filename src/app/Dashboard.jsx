@@ -77,7 +77,7 @@ import { expensesNetOfRefunds, isSpendRefund, REFUND_SUBCATEGORY } from "../util
 import {
   dueRecurringItems,
   findMatchingRecurring,
-  isRecurringEligibleExpense,
+  isRecurringEligible,
 } from "../utils/recurring";
 import { toast } from "react-toastify";
 
@@ -690,19 +690,22 @@ function Dashboard() {
   const maybePromptRecurringSchedule = useCallback(
     (transaction) => {
       if (transaction?.fromRecurringId) return;
-      if (!isRecurringEligibleExpense(transaction)) return;
+      if (!isRecurringEligible(transaction)) return;
+      const type = transaction.type === "income" ? "income" : "expense";
       if (
         findMatchingRecurring(recurringList, {
           title: transaction.title,
           subcategory: transaction.subcategory,
           accountId: transaction.accountId,
+          type,
         })
       ) {
         return;
       }
       setScheduleDraft({
+        type,
         title: transaction.title,
-        amount: transaction.amount,
+        amount: Number(transaction.amount),
         category: transaction.category,
         subcategory: transaction.subcategory,
         icon: transaction.icon,
@@ -757,7 +760,7 @@ function Dashboard() {
         setHasTransactions(true);
         toast.success(isIncome ? "Income added" : "Expense added", { position: "top-center" });
         await reloadLedger();
-        if (!isIncome) maybePromptRecurringSchedule(transaction);
+        maybePromptRecurringSchedule(transaction);
       } catch (error) {
         toast.error(
           error?.response?.data?.message ||
@@ -802,13 +805,18 @@ function Dashboard() {
   }, []);
 
   const handleDueAdd = useCallback(
-    async (dateKey) => {
+    async (dateKey, amount) => {
       if (!activeDueItem) return;
       const monthKeyNow = getMonthKey();
+      const nextAmount = Number(amount);
+      const amountToSave =
+        Number.isFinite(nextAmount) && nextAmount >= 0.01
+          ? nextAmount
+          : activeDueItem.amount;
       await saveTransaction({
-        type: "expense",
+        type: activeDueItem.type === "income" ? "income" : "expense",
         title: activeDueItem.title,
-        amount: activeDueItem.amount,
+        amount: amountToSave,
         category: activeDueItem.category,
         subcategory: activeDueItem.subcategory,
         icon: activeDueItem.icon,
@@ -816,6 +824,9 @@ function Dashboard() {
         date: dateKey,
         fromRecurringId: activeDueItem.id,
       });
+      if (amountToSave !== activeDueItem.amount) {
+        await updateRecurring(activeDueItem.id, { amount: amountToSave });
+      }
       await fulfillRecurring(activeDueItem.id, monthKeyNow);
       advanceDueQueue(activeDueItem.id);
       await refreshRecurring();

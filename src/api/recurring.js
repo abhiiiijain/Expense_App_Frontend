@@ -1,7 +1,7 @@
 import { apiClient } from "./client";
 
-export async function fetchRecurring({ active = true } = {}) {
-  const { data } = await apiClient.get(`recurring?active=${active ? "true" : "false"}`);
+export async function fetchRecurring() {
+  const { data } = await apiClient.get("recurring?active=true");
   return data.recurring || [];
 }
 
