@@ -40,6 +40,7 @@ const emptyForm = (type = "expense", accountId = "", date = toDateInputValue()) 
   note: "",
   refundOfExpenseId: "",
   resaleOfExpenseId: "",
+  paymentCashback: "",
 });
 
 const formFromTransaction = (transaction, fallbackAccountId, accounts = []) => {
@@ -70,6 +71,10 @@ const formFromTransaction = (transaction, fallbackAccountId, accounts = []) => {
     note: "",
     refundOfExpenseId: transaction.refundOfExpenseId || "",
     resaleOfExpenseId: transaction.resaleOfExpenseId || "",
+    paymentCashback:
+      transaction.paymentCashback != null && transaction.paymentCashback !== ""
+        ? formatAmountInput(transaction.paymentCashback)
+        : "",
   };
 };
 
@@ -218,6 +223,8 @@ const AddExpenseModal = ({
         }
         return { ...prev, amount: nextAmount, refundOfExpenseId: "" };
       });
+    } else if (name === "paymentCashback") {
+      setFormData((prev) => ({ ...prev, paymentCashback: sanitizeAmountInput(value) }));
     } else if (name === "category") {
       setFormData((prev) => ({
         ...prev,
@@ -290,6 +297,7 @@ const AddExpenseModal = ({
         subcategory: CARD_PAYMENT_SUBCATEGORY,
         accountId: fallbackAccount,
         settlesAccountId: settle,
+        paymentCashback: prev.paymentCashback || "",
       }));
       return;
     }
@@ -346,6 +354,13 @@ const AddExpenseModal = ({
           ...(isCardPayment && formData.settlesAccountId
             ? { settlesAccountId: formData.settlesAccountId }
             : {}),
+          ...(isCardPayment
+            ? {
+                paymentCashback: formData.paymentCashback
+                  ? roundMoney(formData.paymentCashback)
+                  : 0,
+              }
+            : {}),
           ...(isRefund && formData.refundOfExpenseId
             ? { refundOfExpenseId: formData.refundOfExpenseId }
             : {}),
@@ -377,9 +392,11 @@ const AddExpenseModal = ({
 
   const typeLabel = isTransfer
     ? "transfer"
-    : formData.type === "income"
-      ? "income"
-      : "expense";
+    : isCardPayment
+      ? "bill payment"
+      : formData.type === "income"
+        ? "income"
+        : "expense";
 
   const refundDateKey = formData.date || toDateInputValue();
   const refundWindowStartKey = formatDateKey(
@@ -445,13 +462,15 @@ const AddExpenseModal = ({
             <p className="text-xs text-ink-muted mt-0.5">
               {isTransfer
                 ? "Moves money between your accounts — not counted as income or spending"
-                : isResale
-                  ? "Links the sale to stock. Only profit is counted as income."
-                  : isRefund
-                    ? "Links the refund to the original purchase. Not counted as income."
-                : isEditing
-                  ? "Changes update your dashboard totals"
-                  : "Pick the date it happened"}
+                : isCardPayment
+                  ? "Pays a credit card bill from another account — not counted as spending"
+                  : isResale
+                    ? "Links the sale to stock. Only profit is counted as income."
+                    : isRefund
+                      ? "Links the refund to the original purchase. Not counted as income."
+                      : isEditing
+                        ? "Changes update your dashboard totals"
+                        : "Pick the date it happened"}
             </p>
           </div>
           <button
@@ -653,6 +672,23 @@ const AddExpenseModal = ({
                   />
                 </div>
               </div>
+              {isCardPayment && (
+                <div>
+                  <label className="sw-label">Cashback / discount (₹)</label>
+                  <input
+                    type="text"
+                    name="paymentCashback"
+                    inputMode="decimal"
+                    value={formData.paymentCashback}
+                    onChange={handleInputChange}
+                    className="sw-input"
+                    placeholder="0.00"
+                  />
+                  <p className="mt-1.5 text-[11px] text-ink-muted">
+                    Paid from bank; cashback credits the card.
+                  </p>
+                </div>
+              )}
               {accounts.length > 0 && (
                 <div>
                   <label className="sw-label">{isCardPayment ? "Paid from" : "Account"}</label>

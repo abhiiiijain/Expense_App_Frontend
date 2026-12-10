@@ -75,6 +75,10 @@ import {
 } from "../utils/resaleSales";
 import { expensesNetOfRefunds, isSpendRefund, REFUND_SUBCATEGORY } from "../utils/spendRefunds";
 import {
+  billCashbackByExpenseId,
+  isBillPaymentCashback,
+} from "../utils/billPaymentCashback";
+import {
   dueRecurringItems,
   findMatchingRecurring,
   isRecurringEligible,
@@ -244,6 +248,10 @@ function Dashboard() {
     }
     return Object.values(byId);
   }, [editingTransaction, refundOriginalById, refundableExpenses]);
+  const cashbackByPaymentId = useMemo(
+    () => billCashbackByExpenseId(sourceIncomes),
+    [sourceIncomes]
+  );
   const monthIncomes = useMemo(() => {
     const rows = filterByAccount(sourceIncomes, accountFilter);
     return rows.map((tx) => {
@@ -263,6 +271,7 @@ function Dashboard() {
     const counted = [];
     for (const tx of monthIncomes) {
       if (isSpendRefund(tx)) continue;
+      if (isBillPaymentCashback(tx)) continue;
       if (linkedResaleExpenseId(tx)) {
         const profit = tx._profitAmount;
         counted.push(profit != null ? { ...tx, amount: profit } : tx);
@@ -617,14 +626,31 @@ function Dashboard() {
 
   const openEditModal = useCallback(
     (transaction, type) => {
+      if (type === "income" && isBillPaymentCashback(transaction)) {
+        toast.info("Edit cashback from the card bill payment", { position: "top-center" });
+        return;
+      }
       if (!isTransactionEditable(transaction.createdAt, editWindowMs)) {
         toast.info(editWindowToastMessage(editWindowMs), { position: "top-center" });
         return;
       }
-      setEditingTransaction({ ...transaction, type });
+      const paymentId = String(transaction._id || transaction.id || "");
+      const linkedCashback =
+        type === "expense" && isCardPaymentExpense(transaction)
+          ? cashbackByPaymentId.get(paymentId)
+          : null;
+      setEditingTransaction({
+        ...transaction,
+        type,
+        ...(linkedCashback
+          ? { paymentCashback: linkedCashback.amount }
+          : type === "expense" && isCardPaymentExpense(transaction)
+            ? { paymentCashback: 0 }
+            : {}),
+      });
       setModalOpen(true);
     },
-    [editWindowMs]
+    [cashbackByPaymentId, editWindowMs]
   );
 
   const openEditExpense = useCallback(
@@ -903,7 +929,7 @@ function Dashboard() {
   const exportMonth = useCallback(() => {
     buildTransactionsCsv({
       expenses: listedExpenses,
-      incomes: monthIncomes,
+      incomes: monthIncomes.filter((tx) => !isBillPaymentCashback(tx)),
       transfers: monthTransfers,
       cardPayments: monthCardPayments,
       accounts,

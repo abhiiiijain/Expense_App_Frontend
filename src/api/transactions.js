@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { roundMoney } from "../utils/sanitizeAmount";
 
 function txPayload(transaction) {
   const {
@@ -12,7 +13,12 @@ function txPayload(transaction) {
     settlesAccountId,
     refundOfExpenseId,
     resaleOfExpenseId,
+    paymentCashback,
   } = transaction;
+  const cashback =
+    paymentCashback !== undefined && paymentCashback !== null && paymentCashback !== ""
+      ? roundMoney(paymentCashback)
+      : undefined;
   return {
     title,
     amount,
@@ -24,6 +30,7 @@ function txPayload(transaction) {
     ...(settlesAccountId ? { settlesAccountId } : {}),
     ...(refundOfExpenseId ? { refundOfExpenseId } : {}),
     ...(resaleOfExpenseId ? { resaleOfExpenseId } : {}),
+    ...(cashback !== undefined && cashback !== null ? { paymentCashback: cashback } : {}),
   };
 }
 

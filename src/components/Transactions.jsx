@@ -24,6 +24,7 @@ import {
 import { isResaleInventoryExpense } from "../utils/consumption";
 import { isResaleIncome } from "../utils/resaleSales";
 import { isSpendRefund } from "../utils/spendRefunds";
+import { isBillPaymentCashback } from "../utils/billPaymentCashback";
 import { withStatementBalances } from "../utils/statementActivity";
 
 function FilterChips({ options, selected, onSelect, onClear, activeClass, inactiveClass }) {
@@ -169,21 +170,25 @@ function TransactionRow({
   ledger = false,
 }) {
   const isIncome = type === "income";
-  const canModify = isTransactionEditable(transaction.createdAt, editWindowMs);
+  const billCashback = isIncome && isBillPaymentCashback(transaction);
+  const canModify =
+    !billCashback && isTransactionEditable(transaction.createdAt, editWindowMs);
   const profitAmount = transaction._profitAmount;
-  const subtitle = isResaleInventoryExpense(transaction)
-    ? "Resale inventory · not counted as spending"
-    : isSpendRefund(transaction) && transaction._refundOfTitle
-      ? `Refund of ${transaction._refundOfTitle}`
-    : isResaleIncome(transaction) && transaction.resaleOfExpenseId
-      ? profitAmount == null
-        ? "Resale · linked to stock"
-        : profitAmount > 0.005
-          ? `Resale · profit ${formatCurrency(profitAmount)} counted as income`
-          : "Resale · stock recovery · not counted as income"
-    : transaction.title === transaction.subcategory
-      ? transaction.category
-      : transaction.subcategory;
+  const subtitle = billCashback
+    ? "Cashback from bill payment · edit on the card payment"
+    : isResaleInventoryExpense(transaction)
+      ? "Resale inventory · not counted as spending"
+      : isSpendRefund(transaction) && transaction._refundOfTitle
+        ? `Refund of ${transaction._refundOfTitle}`
+        : isResaleIncome(transaction) && transaction.resaleOfExpenseId
+          ? profitAmount == null
+            ? "Resale · linked to stock"
+            : profitAmount > 0.005
+              ? `Resale · profit ${formatCurrency(profitAmount)} counted as income`
+              : "Resale · stock recovery · not counted as income"
+          : transaction.title === transaction.subcategory
+            ? transaction.category
+            : transaction.subcategory;
   const showSubtitle = subtitle && subtitle !== transaction.title;
   const signedAmount = isIncome ? transaction.amount : -Math.abs(transaction.amount);
 
@@ -204,15 +209,17 @@ function TransactionRow({
       ledger={ledger}
       balanceAfter={balanceAfter}
       actions={
-        <RowActions
-          canModify={canModify}
-          onEdit={onEdit ? () => onEdit(transaction) : undefined}
-          onDelete={onDelete ? () => onDelete(transaction) : undefined}
-          onRefund={onRefund && type === "expense" ? () => onRefund(transaction) : undefined}
-          onResale={onResale && type === "expense" ? () => onResale(transaction) : undefined}
-          editLabel={`Edit ${type}`}
-          deleteLabel={`Delete ${type}`}
-        />
+        billCashback ? null : (
+          <RowActions
+            canModify={canModify}
+            onEdit={onEdit ? () => onEdit(transaction) : undefined}
+            onDelete={onDelete ? () => onDelete(transaction) : undefined}
+            onRefund={onRefund && type === "expense" ? () => onRefund(transaction) : undefined}
+            onResale={onResale && type === "expense" ? () => onResale(transaction) : undefined}
+            editLabel={`Edit ${type}`}
+            deleteLabel={`Delete ${type}`}
+          />
+        )
       }
     />
   );
@@ -230,7 +237,7 @@ function TransferRow({
   icon = "🔁",
   hint = "Account transfer · not income or spending",
   deleteLabel = "Delete transfer",
-  editLabel = "Edit card payment",
+  editLabel = "Edit transfer",
   signedAmount,
   balanceAfter,
   ledger = false,
@@ -266,7 +273,6 @@ function TransferRow({
 function CardPaymentRow({
   payment,
   accounts,
-  accountNameById,
   onDelete,
   onEdit,
   editWindowMs,
@@ -275,22 +281,30 @@ function CardPaymentRow({
   ledger = false,
 }) {
   const route = cardPaymentRoute(payment, accounts);
+  const title = String(payment.title || "").trim() || "Card bill payment";
+  const routeLabel = `${route.fromName} → ${route.toName}`;
+  const canModify = isTransactionEditable(payment.createdAt, editWindowMs);
+  const signed = typeof signedAmount === "number" && signedAmount !== 0;
+  const displayAmount = signed ? signedAmount : payment.amount;
+
   return (
-    <TransferRow
-      transfer={payment}
-      accountNameById={accountNameById}
-      fromName={route.fromName}
-      toName={route.toName}
-      note={payment.title}
+    <RowShell
       icon={payment.icon || "💳"}
-      hint="Card bill payment · not extra spending"
-      deleteLabel="Delete card payment"
-      editWindowMs={editWindowMs}
-      signedAmount={signedAmount}
-      balanceAfter={balanceAfter}
+      title={title}
+      subtitle={`${routeLabel} · bill payment · not spending`}
+      amount={displayAmount}
+      signed={signed}
       ledger={ledger}
-      onEdit={onEdit}
-      onDelete={onDelete}
+      balanceAfter={balanceAfter}
+      actions={
+        <RowActions
+          canModify={canModify}
+          onEdit={onEdit ? () => onEdit(payment) : undefined}
+          onDelete={onDelete ? () => onDelete(payment) : undefined}
+          editLabel="Edit bill payment"
+          deleteLabel="Delete bill payment"
+        />
+      }
     />
   );
 }
@@ -335,7 +349,6 @@ function ActivityRow({
       <CardPaymentRow
         payment={row}
         accounts={accounts}
-        accountNameById={accountNameById}
         editWindowMs={editWindowMs}
         signedAmount={ledger ? row._statementDelta : undefined}
         balanceAfter={row._balanceAfter}
@@ -502,17 +515,37 @@ const Transactions = ({
     return withKind(filterByCategory(expenses, expenseCategory, expenseSubcategory), "expense");
   }, [searching, tab, expenses, searchHits, expenseCategory, expenseSubcategory]);
 
+  const incomesForIncomeTab = useMemo(
+    () => incomes.filter((tx) => !isBillPaymentCashback(tx)),
+    [incomes]
+  );
+
   const filteredIncomes = useMemo(() => {
     if (searching) {
-      return withKind(searchHits?.incomes || [], "income");
+      return withKind(
+        (searchHits?.incomes || []).filter((tx) => !isBillPaymentCashback(tx)),
+        "income"
+      );
     }
     if (tab === "statement") return withKind(incomes, "income");
     if (tab !== "income") return [];
     return withKind(
-      filterByCategory(incomes, selectedIncomeMainCategory, selectedIncomeSubcategory),
+      filterByCategory(
+        incomesForIncomeTab,
+        selectedIncomeMainCategory,
+        selectedIncomeSubcategory
+      ),
       "income"
     );
-  }, [searching, tab, incomes, searchHits, selectedIncomeMainCategory, selectedIncomeSubcategory]);
+  }, [
+    searching,
+    tab,
+    incomes,
+    incomesForIncomeTab,
+    searchHits,
+    selectedIncomeMainCategory,
+    selectedIncomeSubcategory,
+  ]);
 
   const filteredTransfers = useMemo(() => {
     if (searching) return withKind(searchHits?.transfers || [], "transfer");
@@ -637,6 +670,10 @@ const Transactions = ({
   };
 
   const requestDelete = (transaction, type) => {
+    if (type === "income" && isBillPaymentCashback(transaction)) {
+      toast.info("Edit cashback from the card bill payment", { position: "top-center" });
+      return;
+    }
     let title = transaction.title;
     if (type === "transfer") {
       title = `${accountNameById[String(transaction.fromAccountId)] || "From"} → ${
@@ -718,7 +755,9 @@ const Transactions = ({
           className={`sw-segment-btn px-2 text-[13px] sm:text-sm ${isIncome ? "is-active text-emerald-700 dark:text-emerald-300" : ""}`}
         >
           Income
-          <span className="ml-1 hidden sm:inline text-xs font-medium opacity-70">{incomes.length}</span>
+          <span className="ml-1 hidden sm:inline text-xs font-medium opacity-70">
+            {incomesForIncomeTab.length}
+          </span>
         </button>
         <button
           type="button"
