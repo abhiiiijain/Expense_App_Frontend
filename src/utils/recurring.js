@@ -3,7 +3,7 @@ import { getMonthKey } from "./dateHelpers";
 const RECURRING_EXPENSE_SUBCATEGORIES = {
   "Mutual Funds": "Savings & Investments",
   Subscriptions: "Entertainment",
-  "Cloud & Hosting": "Education & Work",
+  "Software & tools": "Education & Work",
 };
 
 const RECURRING_INCOME_SUBCATEGORIES = {
@@ -73,7 +73,7 @@ export function recurringKindLabel(item, { short = false } = {}) {
     return short ? "salary" : "Salary";
   }
   const isSub =
-    subcategory === "Subscriptions" || subcategory === "Cloud & Hosting";
+    subcategory === "Subscriptions" || subcategory === "Software & tools";
   if (short) return isSub ? "subscription" : "investment / SIP";
   return isSub ? "Subscription" : "SIP";
 }

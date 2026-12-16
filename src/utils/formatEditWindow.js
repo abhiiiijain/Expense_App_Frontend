@@ -16,5 +16,5 @@ function formatEditWindowLabel(editWindowMs) {
 }
 
 export function editWindowToastMessage(editWindowMs) {
-  return `Edits are only allowed within ${formatEditWindowLabel(editWindowMs)} of adding`;
+  return `Transactions can only be edited within ${formatEditWindowLabel(editWindowMs)} of creation`;
 }

@@ -1,5 +1,12 @@
+export const BILL_CASHBACK_EDIT_HINT =
+  "Edit cashback from the card bill payment";
+
 export function isBillPaymentCashback(tx) {
   return Boolean(tx?.billCashbackOfExpenseId);
+}
+
+export function publicIncomes(incomes = []) {
+  return (incomes || []).filter((tx) => !isBillPaymentCashback(tx));
 }
 
 export function billCashbackByExpenseId(incomes = []) {

@@ -21,10 +21,15 @@ import {
   cardPaymentRoute,
   isCardPaymentExpense,
 } from "../utils/creditCardPayments";
-import { isResaleInventoryExpense } from "../utils/consumption";
-import { isResaleIncome } from "../utils/resaleSales";
+import { isResaleInventoryExpense, isStocksExpense } from "../utils/consumption";
+import { isCapitalGainsIncome, isCostBasisIncome, isResaleIncome } from "../utils/resaleSales";
 import { isSpendRefund } from "../utils/spendRefunds";
-import { isBillPaymentCashback } from "../utils/billPaymentCashback";
+import {
+  BILL_CASHBACK_EDIT_HINT,
+  isBillPaymentCashback,
+} from "../utils/billPaymentCashback";
+import { isInvestmentFunding } from "../utils/investmentFunding";
+import { tabIncomes } from "../utils/incomeFilters";
 import { withStatementBalances } from "../utils/statementActivity";
 
 function FilterChips({ options, selected, onSelect, onClear, activeClass, inactiveClass }) {
@@ -104,8 +109,17 @@ function RowShell({ icon, title, subtitle, extra, amount, signed, ledger, balanc
   );
 }
 
-function RowActions({ canModify, onEdit, onDelete, onRefund, onResale, editLabel, deleteLabel }) {
-  if (!canModify && !onRefund && !onResale) return null;
+function RowActions({
+  canModify,
+  onEdit,
+  onDelete,
+  onRefund,
+  onResale,
+  onStockSale,
+  editLabel,
+  deleteLabel,
+}) {
+  if (!canModify && !onRefund && !onResale && !onStockSale) return null;
   return (
     <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition">
       {onRefund && (
@@ -126,6 +140,17 @@ function RowActions({ canModify, onEdit, onDelete, onRefund, onResale, editLabel
           aria-label="Record resale"
           className="w-7 h-7 rounded-md text-ink-muted hover:text-sage-700 hover:bg-[var(--sw-muted-bg)] dark:hover:text-blue-200 text-[10px] font-bold transition"
           onClick={onResale}
+        >
+          ↗
+        </button>
+      )}
+      {onStockSale && (
+        <button
+          type="button"
+          title="Record stock sale"
+          aria-label="Record stock sale"
+          className="w-7 h-7 rounded-md text-ink-muted hover:text-sage-700 hover:bg-[var(--sw-muted-bg)] dark:hover:text-blue-200 text-[10px] font-bold transition"
+          onClick={onStockSale}
         >
           ↗
         </button>
@@ -163,6 +188,7 @@ function TransactionRow({
   onDelete,
   onRefund,
   onResale,
+  onStockSale,
   editWindowMs,
   accountName,
   showAccountBadge,
@@ -171,24 +197,35 @@ function TransactionRow({
 }) {
   const isIncome = type === "income";
   const billCashback = isIncome && isBillPaymentCashback(transaction);
+  const investmentFunding = isIncome && isInvestmentFunding(transaction);
   const canModify =
     !billCashback && isTransactionEditable(transaction.createdAt, editWindowMs);
   const profitAmount = transaction._profitAmount;
+  const costBasisLinked = isCostBasisIncome(transaction) && transaction.resaleOfExpenseId;
+  const costBasisLabel = isCapitalGainsIncome(transaction)
+    ? "Sale"
+    : isResaleIncome(transaction)
+      ? "Resale"
+      : "Sale";
   const subtitle = billCashback
     ? "Cashback from bill payment · edit on the card payment"
-    : isResaleInventoryExpense(transaction)
-      ? "Resale inventory · not counted as spending"
-      : isSpendRefund(transaction) && transaction._refundOfTitle
-        ? `Refund of ${transaction._refundOfTitle}`
-        : isResaleIncome(transaction) && transaction.resaleOfExpenseId
-          ? profitAmount == null
-            ? "Resale · linked to stock"
-            : profitAmount > 0.005
-              ? `Resale · profit ${formatCurrency(profitAmount)} counted as income`
-              : "Resale · stock recovery · not counted as income"
-          : transaction.title === transaction.subcategory
-            ? transaction.category
-            : transaction.subcategory;
+    : investmentFunding
+      ? "Investment funding · not counted as income"
+      : isResaleInventoryExpense(transaction)
+        ? "Resale inventory · not counted as spending"
+        : isStocksExpense(transaction)
+          ? "Stocks · not counted as spending"
+          : isSpendRefund(transaction) && transaction._refundOfTitle
+            ? `Refund of ${transaction._refundOfTitle}`
+            : costBasisLinked
+              ? profitAmount == null
+                ? `${costBasisLabel} · linked to purchase`
+                : profitAmount > 0.005
+                  ? `${costBasisLabel} · profit ${formatCurrency(profitAmount)} counted as income`
+                  : `${costBasisLabel} · cost recovery · not counted as income`
+              : transaction.title === transaction.subcategory
+                ? transaction.category
+                : transaction.subcategory;
   const showSubtitle = subtitle && subtitle !== transaction.title;
   const signedAmount = isIncome ? transaction.amount : -Math.abs(transaction.amount);
 
@@ -216,6 +253,9 @@ function TransactionRow({
             onDelete={onDelete ? () => onDelete(transaction) : undefined}
             onRefund={onRefund && type === "expense" ? () => onRefund(transaction) : undefined}
             onResale={onResale && type === "expense" ? () => onResale(transaction) : undefined}
+            onStockSale={
+              onStockSale && type === "expense" ? () => onStockSale(transaction) : undefined
+            }
             editLabel={`Edit ${type}`}
             deleteLabel={`Delete ${type}`}
           />
@@ -324,6 +364,7 @@ function ActivityRow({
   onEditTransfer,
   onRefundExpense,
   onResaleExpense,
+  onStockSale,
   onRequestDelete,
   remainingById = {},
   ledger = false,
@@ -371,6 +412,7 @@ function ActivityRow({
       onResale={
         kind === "expense" && isResaleInventoryExpense(row) ? onResaleExpense : undefined
       }
+      onStockSale={kind === "expense" && isStocksExpense(row) ? onStockSale : undefined}
       onDelete={(item) => onRequestDelete(item, kind)}
       editWindowMs={editWindowMs}
       showAccountBadge={showAccountBadge}
@@ -439,6 +481,7 @@ const Transactions = ({
   onEditTransfer,
   onRefundExpense,
   onResaleExpense,
+  onStockSale,
   remainingById = {},
   onDeleteExpense,
   onDeleteIncome,
@@ -515,17 +558,11 @@ const Transactions = ({
     return withKind(filterByCategory(expenses, expenseCategory, expenseSubcategory), "expense");
   }, [searching, tab, expenses, searchHits, expenseCategory, expenseSubcategory]);
 
-  const incomesForIncomeTab = useMemo(
-    () => incomes.filter((tx) => !isBillPaymentCashback(tx)),
-    [incomes]
-  );
+  const incomesForIncomeTab = useMemo(() => tabIncomes(incomes), [incomes]);
 
   const filteredIncomes = useMemo(() => {
     if (searching) {
-      return withKind(
-        (searchHits?.incomes || []).filter((tx) => !isBillPaymentCashback(tx)),
-        "income"
-      );
+      return withKind(tabIncomes(searchHits?.incomes), "income");
     }
     if (tab === "statement") return withKind(incomes, "income");
     if (tab !== "income") return [];
@@ -671,7 +708,7 @@ const Transactions = ({
 
   const requestDelete = (transaction, type) => {
     if (type === "income" && isBillPaymentCashback(transaction)) {
-      toast.info("Edit cashback from the card bill payment", { position: "top-center" });
+      toast.info(BILL_CASHBACK_EDIT_HINT, { position: "top-center" });
       return;
     }
     let title = transaction.title;
@@ -699,6 +736,7 @@ const Transactions = ({
       onEditTransfer={onEditTransfer}
       onRefundExpense={onRefundExpense}
       onResaleExpense={onResaleExpense}
+      onStockSale={onStockSale}
       onRequestDelete={requestDelete}
       remainingById={remainingById}
       ledger={ledger}
@@ -721,8 +759,7 @@ const Transactions = ({
       </div>
 
       <div
-        className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl mb-3 shrink-0"
-        style={{ background: "var(--sw-muted-bg)" }}
+        className="sw-segment grid-cols-2 sm:grid-cols-4 mb-3 shrink-0"
         role="tablist"
       >
         <button

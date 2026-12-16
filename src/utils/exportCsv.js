@@ -1,6 +1,8 @@
-import { cardPaymentRoute, isCardPaymentExpense } from "./creditCardPayments";
+import { cardPaymentRoute } from "./creditCardPayments";
+import { isConsumptionExpense } from "./consumption";
 import { isResaleIncome } from "./resaleSales";
 import { isSpendRefund } from "./spendRefunds";
+import { tabIncomes } from "./incomeFilters";
 
 function downloadCsv(filename, rows) {
   const escape = (value) => {
@@ -69,12 +71,13 @@ export function buildTransactionsCsv({
     ];
   };
 
-  const consumption = expenses.filter((tx) => !isCardPaymentExpense(tx));
+  const consumption = expenses.filter((tx) => isConsumptionExpense(tx));
+  const exportIncomes = tabIncomes(incomes);
 
   const rows = [
     header,
     ...consumption.map((tx) => mapRow("expense", tx)),
-    ...incomes.map((tx) => mapRow("income", tx)),
+    ...exportIncomes.map((tx) => mapRow("income", tx)),
     ...transfers.map(mapTransfer),
     ...cardPayments.map(mapCardPayment),
   ];

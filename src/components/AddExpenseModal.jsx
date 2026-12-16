@@ -11,7 +11,12 @@ import {
   isCardPaymentOnCreditAccount,
   suggestedCardPaymentTitle,
 } from "../utils/creditCardPayments";
-import { RESALE_INCOME_SUBCATEGORY } from "../utils/resaleSales";
+import {
+  CAPITAL_GAINS_SUBCATEGORY,
+  RESALE_INCOME_SUBCATEGORY,
+  isCostBasisIncome,
+  lotsForIncomeSubcategory,
+} from "../utils/resaleSales";
 import {
   REFUND_SUBCATEGORY,
   REFUND_WINDOW_DAYS,
@@ -92,7 +97,10 @@ const AddExpenseModal = ({
   refundableExpenses = [],
 }) => {
   const isEditing = Boolean(
-    editingTransaction && !editingTransaction.isRefundDraft && !editingTransaction.isResaleDraft
+    editingTransaction &&
+      !editingTransaction.isRefundDraft &&
+      !editingTransaction.isResaleDraft &&
+      !editingTransaction.isStockSaleDraft
   );
   const canTransfer = accounts.length >= 2;
   const fallbackAccount =
@@ -127,13 +135,16 @@ const AddExpenseModal = ({
     ? accounts.filter((account) => account.type !== "credit")
     : accounts;
   const showCardSettle = isCardPayment && creditAccounts.length > 0;
-  const isResale =
-    !isTransfer && formData.type === "income" && formData.subcategory === RESALE_INCOME_SUBCATEGORY;
+  const isCostBasisSale =
+    !isTransfer && formData.type === "income" && isCostBasisIncome(formData);
+  const isStockSale =
+    isCostBasisSale && formData.subcategory === CAPITAL_GAINS_SUBCATEGORY;
   const isRefund =
     !isTransfer && formData.type === "income" && formData.subcategory === REFUND_SUBCATEGORY;
   const editingIncome = isEditing ? editingTransaction : null;
   const leftover = (record, linkField) => remainingWithEdit(record, editingIncome, linkField);
-  const selectedLot = resaleLots.find(
+  const lotsForSale = lotsForIncomeSubcategory(resaleLots, formData.subcategory);
+  const selectedLot = lotsForSale.find(
     (lot) => String(lot._id || lot.id) === String(formData.resaleOfExpenseId)
   );
   const selectedLotRemaining = selectedLot ? leftover(selectedLot, "resaleOfExpenseId") : 0;
@@ -188,8 +199,8 @@ const AddExpenseModal = ({
   }, [accounts, formData.type, formData.accountId, formData.subcategory, preferredSettleAccountId]);
 
   useEffect(() => {
-    if (!isResale || formData.resaleOfExpenseId) return;
-    const openLots = resaleLots.filter(
+    if (!isCostBasisSale || formData.resaleOfExpenseId) return;
+    const openLots = lotsForIncomeSubcategory(resaleLots, formData.subcategory).filter(
       (lot) => remainingWithEdit(lot, editingIncome, "resaleOfExpenseId") > 0.005
     );
     if (openLots.length !== 1) return;
@@ -198,7 +209,13 @@ const AddExpenseModal = ({
     setFormData((prev) =>
       prev.resaleOfExpenseId ? prev : { ...prev, resaleOfExpenseId: onlyId }
     );
-  }, [editingIncome, formData.resaleOfExpenseId, isResale, resaleLots]);
+  }, [
+    editingIncome,
+    formData.resaleOfExpenseId,
+    formData.subcategory,
+    isCostBasisSale,
+    resaleLots,
+  ]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -234,14 +251,17 @@ const AddExpenseModal = ({
         refundOfExpenseId: "",
       }));
     } else if (name === "subcategory") {
-      const openLots = resaleLots.filter((lot) => leftover(lot, "resaleOfExpenseId") > 0.005);
+      const openLots = lotsForIncomeSubcategory(resaleLots, value).filter(
+        (lot) => leftover(lot, "resaleOfExpenseId") > 0.005
+      );
       const onlyLotId =
         openLots.length === 1 ? String(openLots[0]._id || openLots[0].id || "") : "";
+      const keepsLot =
+        value === RESALE_INCOME_SUBCATEGORY || value === CAPITAL_GAINS_SUBCATEGORY;
       setFormData((prev) => ({
         ...prev,
         subcategory: value,
-        resaleOfExpenseId:
-          value === RESALE_INCOME_SUBCATEGORY ? prev.resaleOfExpenseId || onlyLotId : "",
+        resaleOfExpenseId: keepsLot ? prev.resaleOfExpenseId || onlyLotId : "",
         refundOfExpenseId: value === REFUND_SUBCATEGORY ? prev.refundOfExpenseId : "",
       }));
     } else if (name === "refundOfExpenseId") {
@@ -364,7 +384,7 @@ const AddExpenseModal = ({
           ...(isRefund && formData.refundOfExpenseId
             ? { refundOfExpenseId: formData.refundOfExpenseId }
             : {}),
-          ...(isResale && formData.resaleOfExpenseId
+          ...(isCostBasisSale && formData.resaleOfExpenseId
             ? { resaleOfExpenseId: formData.resaleOfExpenseId }
             : {}),
         };
@@ -464,8 +484,10 @@ const AddExpenseModal = ({
                 ? "Moves money between your accounts — not counted as income or spending"
                 : isCardPayment
                   ? "Pays a credit card bill from another account — not counted as spending"
-                  : isResale
-                    ? "Links the sale to stock. Only profit is counted as income."
+                  : isCostBasisSale
+                    ? isStockSale
+                      ? "Links the sale to a stock buy. Only profit is counted as income."
+                      : "Links the sale to stock. Only profit is counted as income."
                     : isRefund
                       ? "Links the refund to the original purchase. Not counted as income."
                       : isEditing
@@ -755,7 +777,7 @@ const AddExpenseModal = ({
                   ))}
                 </select>
               </div>
-              {isResale && (
+              {isCostBasisSale && (
                 <div>
                   <label className="sw-label">Sold from</label>
                   <select
@@ -765,8 +787,10 @@ const AddExpenseModal = ({
                     required
                     className="sw-input"
                   >
-                    <option value="">Select stock</option>
-                    {resaleLots
+                    <option value="">
+                      {isStockSale ? "Select stock purchase" : "Select stock"}
+                    </option>
+                    {lotsForSale
                       .filter((lot) => {
                         const id = String(lot._id || lot.id);
                         return (
@@ -790,19 +814,21 @@ const AddExpenseModal = ({
                         );
                       })}
                   </select>
-                  {resaleLots.length === 0 ? (
+                  {lotsForSale.length === 0 ? (
                     <p className="mt-1.5 text-[11px] text-ink-muted">
-                      Add the purchase first as Shopping → Resale inventory.
+                      {isStockSale
+                        ? "Add the purchase first as Savings & Investments → Stocks."
+                        : "Add the purchase first as Shopping → Resale inventory."}
                     </p>
                   ) : selectedLot && saleAmount > 0.005 ? (
                     <p className="mt-1.5 text-[11px] text-ink-muted">
                       {resaleProfit > 0.005
-                        ? `${formatCurrency(resaleProfit)} counted as income · ${formatCurrency(resaleCost)} recovers stock`
-                        : "Stock recovery · not counted as income"}
+                        ? `${formatCurrency(resaleProfit)} counted as income · ${formatCurrency(resaleCost)} recovers cost`
+                        : "Cost recovery · not counted as income"}
                     </p>
                   ) : (
                     <p className="mt-1.5 text-[11px] text-ink-muted">
-                      Only the profit after this stock cost is counted as income.
+                      Only the profit after this purchase cost is counted as income.
                     </p>
                   )}
                 </div>

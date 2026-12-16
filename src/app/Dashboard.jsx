@@ -69,15 +69,18 @@ import {
 } from "../utils/creditCardPayments";
 import { isConsumptionExpense } from "../utils/consumption";
 import {
+  CAPITAL_GAINS_CATEGORY,
+  CAPITAL_GAINS_SUBCATEGORY,
   RESALE_INCOME_CATEGORY,
   RESALE_INCOME_SUBCATEGORY,
-  linkedResaleExpenseId,
 } from "../utils/resaleSales";
-import { expensesNetOfRefunds, isSpendRefund, REFUND_SUBCATEGORY } from "../utils/spendRefunds";
+import { expensesNetOfRefunds, REFUND_SUBCATEGORY } from "../utils/spendRefunds";
 import {
+  BILL_CASHBACK_EDIT_HINT,
   billCashbackByExpenseId,
   isBillPaymentCashback,
 } from "../utils/billPaymentCashback";
+import { countedIncomesForTotals } from "../utils/incomeFilters";
 import {
   dueRecurringItems,
   findMatchingRecurring,
@@ -192,9 +195,18 @@ function Dashboard() {
     ? `credit::${accountFilter}::${monthKey}`
     : `all::${monthKey}`;
   const ledgerMatchesView = ledgerScope === expectedLedgerScope;
-  const sourceExpenses = ledgerMatchesView ? expenses : [];
-  const sourceIncomes = ledgerMatchesView ? incomes : [];
-  const sourceTransfers = ledgerMatchesView ? transfers : [];
+  const sourceExpenses = useMemo(
+    () => (ledgerMatchesView ? expenses : []),
+    [expenses, ledgerMatchesView]
+  );
+  const sourceIncomes = useMemo(
+    () => (ledgerMatchesView ? incomes : []),
+    [incomes, ledgerMatchesView]
+  );
+  const sourceTransfers = useMemo(
+    () => (ledgerMatchesView ? transfers : []),
+    [ledgerMatchesView, transfers]
+  );
 
   const { listedExpenses, consumptionExpenses, cardPaymentExpenses } = useMemo(() => {
     const listed = [];
@@ -267,18 +279,10 @@ function Dashboard() {
       };
     });
   }, [accountFilter, refundOriginalById, sourceIncomes]);
-  const countedIncomes = useMemo(() => {
-    const counted = [];
-    for (const tx of monthIncomes) {
-      if (isSpendRefund(tx)) continue;
-      if (isBillPaymentCashback(tx)) continue;
-      if (linkedResaleExpenseId(tx)) {
-        const profit = tx._profitAmount;
-        counted.push(profit != null ? { ...tx, amount: profit } : tx);
-      } else counted.push(tx);
-    }
-    return counted;
-  }, [monthIncomes]);
+  const countedIncomes = useMemo(
+    () => countedIncomesForTotals(monthIncomes),
+    [monthIncomes]
+  );
   const netConsumptionExpenses = useMemo(
     () => expensesNetOfRefunds(consumptionExpenses),
     [consumptionExpenses]
@@ -627,7 +631,7 @@ function Dashboard() {
   const openEditModal = useCallback(
     (transaction, type) => {
       if (type === "income" && isBillPaymentCashback(transaction)) {
-        toast.info("Edit cashback from the card bill payment", { position: "top-center" });
+        toast.info(BILL_CASHBACK_EDIT_HINT, { position: "top-center" });
         return;
       }
       if (!isTransactionEditable(transaction.createdAt, editWindowMs)) {
@@ -709,6 +713,22 @@ function Dashboard() {
     setModalOpen(true);
   }, []);
 
+  const openStockSale = useCallback((expense) => {
+    const original = String(expense.title || "Stock").trim() || "Stock";
+    setEditingTransaction({
+      isStockSaleDraft: true,
+      type: "income",
+      title: `${original} sale`.slice(0, 50),
+      category: CAPITAL_GAINS_CATEGORY,
+      subcategory: CAPITAL_GAINS_SUBCATEGORY,
+      icon: "📉",
+      accountId: expense.accountId,
+      resaleOfExpenseId: expense._id,
+      date: formatDateKey(new Date()),
+    });
+    setModalOpen(true);
+  }, []);
+
   const closeTransactionModal = useCallback(() => {
     setModalOpen(false);
     setEditingTransaction(null);
@@ -765,7 +785,8 @@ function Dashboard() {
       const previousType = existing?.type;
       const type = transaction.type;
       const isIncome = type === "income";
-      const { fromRecurringId, ...txBody } = transaction;
+      const txBody = { ...transaction };
+      delete txBody.fromRecurringId;
 
       try {
         if (existing?._id && previousType && previousType !== type && previousType !== "transfer") {
@@ -929,7 +950,7 @@ function Dashboard() {
   const exportMonth = useCallback(() => {
     buildTransactionsCsv({
       expenses: listedExpenses,
-      incomes: monthIncomes.filter((tx) => !isBillPaymentCashback(tx)),
+      incomes: monthIncomes,
       transfers: monthTransfers,
       cardPayments: monthCardPayments,
       accounts,
@@ -1246,6 +1267,7 @@ function Dashboard() {
                     onEditTransfer={openEditTransfer}
                     onRefundExpense={openRefundExpense}
                     onResaleExpense={openResaleExpense}
+                    onStockSale={openStockSale}
                     remainingById={remainingById}
                     onDeleteExpense={deleteExpense}
                     onDeleteIncome={deleteIncome}

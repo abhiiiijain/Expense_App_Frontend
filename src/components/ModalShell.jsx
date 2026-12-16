@@ -5,6 +5,7 @@ import { useEscapeKey } from "../hooks/useEscapeKey";
 const MAX_WIDTH = {
   sm: "max-w-sm",
   md: "max-w-md",
+  "4xl": "max-w-4xl",
 };
 
 function ModalShell({
